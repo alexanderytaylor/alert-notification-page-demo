@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>VW Notifications — Interactive Demo (No Install)</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial;
+      }
+      .container {
+        max-width: 960px;
+        margin: 0 auto;
+        padding: 16px;
+      }
+      h1 {
+        font-size: 20px;
+        margin: 0 0 8px;
+      }
+      h2 {
+        font-size: 16px;
+        margin: 0 0 8px;
+      }
+      p.small {
+        font-size: 13px;
+        margin: 0 0 12px;
+      }
+      .grid {
+        display: grid;
+        gap: 12px;
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .checkrow {
+        display: flex;
+        align-items: start;
+        gap: 8px;
+        padding: 6px;
+      }
+      .stategrid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 6px;
+      }
+      .chiprow {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <h1>Notifications Page Functionality Demo</h1>
+      <p class="small">
+        The demo shows how the alert preference states interact (toggling states
+        on or off).
+      </p>
+
+      <div class="grid grid-2">
+        <div class="card">
+          <h2>Overall settings</h2>
+          <label class="checkrow">
+            <input id="all" type="checkbox" />
+            <div>
+              <div class="label">All</div>
+              <div class="helper">
+                Auto-selects every state. Unchecking any state/region will turn
+                this off.
+              </div>
+            </div>
+          </label>
+
+          <label class="checkrow">
+            <input id="nn" type="checkbox" />
+            <div>
+              <div class="label">None</div>
+              <div class="helper">
+                Stops all alerts regardless of location or channel.
+              </div>
+            </div>
+          </label>
+
+          <label class="checkrow">
+            <input id="aa" type="checkbox" />
+            <div>
+              <div class="label">Include items available anywhere</div>
+              <div class="helper">
+                Include items that are not limited to specific states.
+              </div>
+            </div>
+          </label>
+        </div>
+
+        <div class="card">
+          <h2>Channels</h2>
+          <label class="checkrow">
+            <input id="email" type="checkbox" />
+            <div><div class="label">Email</div></div>
+          </label>
+          <label class="checkrow">
+            <input id="sms" type="checkbox" />
+            <div><div class="label">SMS</div></div>
+          </label>
+          <div
+            id="nnBanner"
+            class="warn"
+            style="display: none; margin-top: 8px"
+            role="alert"
+          >
+            No notifications is ON — sends are blocked regardless of channels.
+          </div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top: 12px">
+        <h2>Locations</h2>
+        <div id="regions"></div>
+      </div>
+
+      <div class="grid grid-2" style="margin-top: 12px">
+        <div class="card">
+          <h2>Live summary</h2>
+          <div class="chiprow" id="summaryBadges"></div>
+          <div style="margin-top: 8px">
+            <div class="small">Regions fully selected:</div>
+            <div class="chiprow" id="regionsSelected"></div>
+          </div>
+          <div style="margin-top: 8px">
+            <div class="small">States selected:</div>
+            <div class="chiprow" id="statesSelected"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="footer">
+        Demo mirrors MVP rules only. Matching/sending logic and Klaviyo payloads
+        are server-side.
+      </div>
+    </div>
+
+    <script>
+      // --- Data
+      const REGION_STATES = {
+        Northeast: [
+          "CT",
+          "ME",
+          "MA",
+          "NH",
+          "RI",
+          "VT",
+          "NJ",
+          "NY",
+          "PA",
+          "DE",
+          "MD",
+          "DC",
+        ],
+        Southeast: [
+          "AL",
+          "AR",
+          "FL",
+          "GA",
+          "KY",
+          "LA",
+          "MS",
+          "NC",
+          "SC",
+          "TN",
+          "VA",
+          "WV",
+        ],
+        Midwest: [
+          "IL",
+          "IN",
+          "IA",
+          "KS",
+          "MI",
+          "MN",
+          "MO",
+          "NE",
+          "ND",
+          "OH",
+          "SD",
+          "WI",
+        ],
+        Southwest: ["AZ", "NM", "OK", "TX"],
+        West: [
+          "CA",
+          "CO",
+          "ID",
+          "MT",
+          "NV",
+          "OR",
+          "UT",
+          "WA",
+          "WY",
+          "AK",
+          "HI",
+        ],
+      };
+      const ALL_STATES = Object.values(REGION_STATES).flat();
+
+      // --- State
+      let noneChecked = false;
+      let allChecked = true; // explicit flag (can be OFF even if every state is selected)
+      let anywhere = true;
+      let email = true;
+      let sms = false;
+      let states = new Set(ALL_STATES);
+
+      // --- Elements
+      const elNN = document.getElementById("nn");
+      const elAll = document.getElementById("all");
+      const elAA = document.getElementById("aa");
+      const elEmail = document.getElementById("email");
+      const elSms = document.getElementById("sms");
+      const elNNBanner = document.getElementById("nnBanner");
+      const elRegions = document.getElementById("regions");
+      const elSummaryBadges = document.getElementById("summaryBadges");
+      const elRegionsSelected = document.getElementById("regionsSelected");
+      const elStatesSelected = document.getElementById("statesSelected");
+      const elReset = document.getElementById("resetBtn");
+      const elClearGeo = document.getElementById("clearGeoBtn");
+
+      // --- Helpers
+      function sortStates(arr) {
+        return Array.from(arr).sort();
+      }
+      function renderBadge(container, text) {
+        const s = document.createElement("span");
+        s.className = "pill";
+        s.textContent = text;
+        container.appendChild(s);
+      }
+      function buildRegionRow(region, list) {
+        const card = document.createElement("div");
+        card.className = "card";
+        const row = document.createElement("div");
+        row.className = "row";
+        card.appendChild(row);
+
+        const left = document.createElement("label");
+        left.className = "checkrow";
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.id = `region-${region}`;
+        const label = document.createElement("div");
+        const labelText = document.createElement("div");
+        labelText.className = "label";
+        labelText.textContent = region;
+        const helper = document.createElement("div");
+        helper.className = "helper";
+        helper.textContent = "Expand to manage states";
+        label.appendChild(labelText);
+        label.appendChild(helper);
+        left.appendChild(cb);
+        left.appendChild(label);
+
+        const expand = document.createElement("button");
+        expand.className = "btn";
+        expand.textContent = "Expand";
+        expand.setAttribute("aria-expanded", "false");
+        expand.setAttribute("aria-label", `Toggle ${region} states`);
+
+        row.appendChild(left);
+        row.appendChild(expand);
+
+        const grid = document.createElement("div");
+        grid.className = "stategrid";
+        grid.style.display = "none";
+        const gridId = `grid-${region}`;
+        grid.id = gridId;
+        expand.setAttribute("aria-controls", gridId);
+        card.appendChild(grid);
+
+        // Build state checkboxes
+        const stateInputs = {};
+        for (const code of list) {
+          const label = document.createElement("label");
+          label.className = "checkrow";
+          const scb = document.createElement("input");
+          scb.type = "checkbox";
+          scb.id = `state-${region}-${code}`;
+          const span = document.createElement("span");
+          span.textContent = code;
+          label.appendChild(scb);
+          label.appendChild(span);
+          grid.appendChild(label);
+          stateInputs[code] = scb;
+
+          scb.addEventListener("change", (e) => {
+            if (e.target.checked) states.add(code);
+            else {
+              states.delete(code);
+              allChecked = false;
+            }
+            noneChecked = false;
+            updateUI();
+          });
+        }
+
+        // Region checkbox change
+        cb.addEventListener("change", (e) => {
+          if (e.target.checked) list.forEach((c) => states.add(c));
+          else {
+            list.forEach((c) => states.delete(c));
+            allChecked = false;
+          }
+          noneChecked = false;
+          updateUI();
+        });
+
+        // Expand/collapse
+        let open = false;
+        expand.addEventListener("click", () => {
+          open = !open;
+          grid.style.display = open ? "grid" : "none";
+          expand.textContent = open ? "Collapse" : "Expand";
+          expand.setAttribute("aria-expanded", open ? "true" : "false");
+          helper.textContent = open ? "" : "Expand to manage states";
+        });
+
+        // Refresh function for this block
+        function refresh() {
+          const selectedCount = list.filter((s) => states.has(s)).length;
+          const regionChecked = selectedCount === list.length;
+          cb.checked = regionChecked;
+          cb.indeterminate = selectedCount > 0 && selectedCount < list.length;
+          labelText.textContent = `${region} (${selectedCount}/${list.length})`;
+          for (const code of list) stateInputs[code].checked = states.has(code);
+        }
+        return { card, refresh };
+      }
+
+      // Build all region blocks
+      const regionBlocks = [];
+      for (const [region, list] of Object.entries(REGION_STATES)) {
+        const b = buildRegionRow(region, list);
+        regionBlocks.push(b);
+        elRegions.appendChild(b.card);
+      }
+
+      // --- Actions
+      function clearAllGeo() {
+        states = new Set();
+        allChecked = false;
+        anywhere = false;
+      }
+      function resetDefaults() {
+        noneChecked = false;
+        allChecked = true;
+        anywhere = true;
+        email = true;
+        sms = false;
+        states = new Set(ALL_STATES);
+      }
+
+      elNN.addEventListener("change", (e) => {
+        noneChecked = e.target.checked;
+        if (noneChecked) clearAllGeo();
+        updateUI();
+      });
+      elAll.addEventListener("change", (e) => {
+        allChecked = e.target.checked;
+        if (allChecked) {
+          states = new Set(ALL_STATES);
+          anywhere = true;
+          noneChecked = false;
+        }
+        updateUI();
+      });
+      elAA.addEventListener("change", (e) => {
+        anywhere = e.target.checked;
+        noneChecked = false;
+        updateUI();
+      });
+      elEmail.addEventListener("change", (e) => {
+        email = e.target.checked;
+        updateUI();
+      });
+      elSms.addEventListener("change", (e) => {
+        sms = e.target.checked;
+        updateUI();
+      });
+
+      elReset.addEventListener("click", () => {
+        resetDefaults();
+        updateUI();
+      });
+      elClearGeo.addEventListener("click", () => {
+        clearAllGeo();
+        updateUI();
+      });
+
+      // --- Render
+      function updateUI() {
+        // Set checkbox states
+        elNN.checked = noneChecked;
+        elAll.checked = allChecked;
+        elAA.checked = anywhere;
+        elEmail.checked = email;
+        elSms.checked = sms;
+
+        // Region/state blocks
+        for (const b of regionBlocks) b.refresh();
+
+        // Banner
+        elNNBanner.style.display = noneChecked ? "block" : "none";
+
+        // Badges
+        elSummaryBadges.innerHTML = "";
+        const selCount = states.size;
+        renderBadge(
+          elSummaryBadges,
+          selCount + " " + (selCount === 1 ? "state" : "states") + " selected"
+        );
+        if (allChecked) renderBadge(elSummaryBadges, "All");
+        if (noneChecked) renderBadge(elSummaryBadges, "None");
+        if (anywhere) renderBadge(elSummaryBadges, "Available Anywhere");
+        if (email) renderBadge(elSummaryBadges, "Email");
+        if (sms) renderBadge(elSummaryBadges, "SMS");
+
+        // Regions fully selected
+        elRegionsSelected.innerHTML = "";
+        for (const [region, list] of Object.entries(REGION_STATES)) {
+          if (list.every((s) => states.has(s)))
+            renderBadge(elRegionsSelected, region);
+        }
+
+        // States
+        elStatesSelected.innerHTML = "";
+        sortStates(states).forEach((s) => renderBadge(elStatesSelected, s));
+
+        // Developer JSON preview removed in simplified demo
+      }
+
+      // Initial defaults
+      resetDefaults();
+      updateUI();
+    </script>
+  </body>
+</html>
